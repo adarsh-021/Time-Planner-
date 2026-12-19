@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding study planner</title>
+<meta name="claude:search" content="A study planner for learning to code. You type a goal, or paste a video link with its length and chapters, pick how many days you have and when you can study, and it splits the goal or the video into timed sessions across those days. It can ring reminders while the page is open and export a calendar file with alarms. Also called a study schedule maker or goal splitter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: form column on the left, day-by-day timetable on the right; stacks on phones. */
+:root{
+  --bg:#f3f5f2; --surface:#ffffff; --ink:#15211c; --muted:#5b6a63; --line:#d9e0db;
+  --accent:#0d6b57; --accent-ink:#ffffff; --now:#c2410c; --now-bg:#fff1e6; --done:#9aa8a1;
+  --font-display:"Bricolage Grotesque",system-ui,sans-serif; --font-body:"IBM Plex Sans",system-ui,sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1714; --surface:#17221d; --ink:#e7efea; --muted:#93a59b; --line:#283731;
+  --accent:#3fcf9f; --accent-ink:#06261c; --now:#ff9a5c; --now-bg:#2c1d12; --done:#5f7268; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f1714; --surface:#17221d; --ink:#e7efea; --muted:#93a59b; --line:#283731;
+  --accent:#3fcf9f; --accent-ink:#06261c; --now:#ff9a5c; --now-bg:#2c1d12; --done:#5f7268; color-scheme:dark;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--font-body)}
+h1,h2,h3{font-family:var(--font-display);text-wrap:balance;margin:0}
+</style>
+</head>
+<body>
+
+<style>
+.top{max-width:1080px;margin:0 auto;padding:28px 16px 8px}
+.top h1{font-size:clamp(1.9rem,4.5vw,2.7rem);font-weight:800;letter-spacing:-.02em}
+.top p{margin:6px 0 0;color:var(--muted);max-width:60ch}
+.layout{max-width:1080px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:820px){.layout{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
+.panel h2{font-size:1.15rem;margin-bottom:12px}
+label{display:block;font-size:.85rem;font-weight:600;margin:14px 0 6px}
+input[type=text],input[type=number],input[type=time],input[type=date],select{
+  width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px}
+input:focus-visible,select:focus-visible,button:focus-visible,.chip:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font:inherit;font-size:.82rem;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:5px 11px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.btn{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 16px;cursor:pointer;background:var(--accent);color:var(--accent-ink);min-height:44px}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--accent)}
+.btn.block{width:100%;margin-top:18px}
+.hint{font-size:.8rem;color:var(--muted);margin-top:6px}
+textarea{width:100%;font:inherit;font-size:.88rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:96px;resize:vertical}
+textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#vbox[hidden],.chips[hidden]{display:none}
+.err{font-size:.84rem;color:var(--now);margin-top:8px;min-height:1em}
+.warn{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--now-bg);color:var(--now);font-size:.88rem}
+.vlink{display:inline-block;margin-top:6px;font-size:.84rem;font-weight:600;color:var(--accent)}
+</style>
+<header class="top">
+  <h1>Coding study planner</h1>
+  <p>Type what you want to learn and how many days you have. It cuts the goal into timed sessions, tracks what you finish, and reminds you when each one starts.</p>
+</header>
+
+<main class="layout">
+<section class="panel" aria-labelledby="f-h">
+  <h2 id="f-h">Your goal</h2>
+  <form id="form" autocomplete="off">
+    <div class="seg" id="modeChips" role="group" aria-label="Plan from">
+      <button type="button" class="chip" id="modeT" aria-pressed="true">A topic</button>
+      <button type="button" class="chip" id="modeV" aria-pressed="false">A video link</button>
+    </div>
+    <label for="goal" id="goalLbl">What do you want to learn?</label>
+    <input type="text" id="goal" value="Learn Python basics" maxlength="80">
+    <div class="chips" id="goalChips" role="group" aria-label="Quick goals"></div>
+    <div id="vbox" hidden>
+      <label for="vurl">Video link</label>
+      <input type="text" id="vurl" placeholder="https://www.youtube.com/watch?v=..." inputmode="url">
+      <label for="vlen">Video length</label>
+      <input type="text" id="vlen" placeholder="e.g. 4:20:00 or 95 min">
+      <div class="hint">A web page cannot read the length from a link, so check it under the video and type it here. Course videos are often 1 to 6 hours.</div>
+      <label for="vchap">Chapters (optional)</label>
+      <textarea id="vchap" placeholder="Paste the timestamps from the video description, one per line:&#10;0:00 Intro&#10;12:30 Variables&#10;41:10 Loops"></textarea>
+      <div class="hint">With chapters, each session ends at a topic change instead of mid-lesson.</div>
+      <div class="err" id="verr" role="alert"></div>
+    </div>
+
+    <label for="days">Finish in how many days?</label>
+    <div class="seg" id="dayChips" role="group" aria-label="Days"></div>
+    <input type="number" id="days" min="1" max="30" value="3" style="margin-top:8px">
+    <div class="hint">1 means finish today.</div>
+
+    <div class="row2">
+      <div><label for="start">Start time each day</label><input type="time" id="start" value="18:00"></div>
+      <div><label for="hours">Hours per day</label><input type="number" id="hours" min="0.5" max="10" step="0.5" value="2"></div>
+    </div>
+    <div class="row2">
+      <div><label for="slot">Session length</label>
+        <select id="slot"><option value="25">25 min</option><option value="45" selected>45 min</option><option value="60">60 min</option><option value="90">90 min</option></select></div>
+      <div><label for="brk">Break between</label>
+        <select id="brk"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option></select></div>
+    </div>
+    <div class="row2">
+      <div><label for="date">First day</label><input type="date" id="date"></div>
+      <div><label for="lead">Remind me</label>
+        <select id="lead"><option value="0">At start</option><option value="5" selected>5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option></select></div>
+    </div>
+    <button class="btn block" type="submit">Make my plan</button>
+  </form>
+</section>
+
+<section aria-live="polite" id="out"></section>
+</main>
+
+<style>
+.sumbar{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.sumbar h2{font-size:1.5rem;font-weight:800;letter-spacing:-.01em}
+.facts{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:.9rem}
+.facts b{color:var(--ink);font-family:var(--font-mono);font-weight:500}
+.prog{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0 4px}
+.prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+.progtxt{font-size:.82rem;color:var(--muted)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px}
+.day{margin-bottom:16px;padding:0;overflow:hidden}
+.dayh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
+.dayh h3{font-size:1.05rem}
+.dayh span{font-size:.82rem;color:var(--muted);font-family:var(--font-mono)}
+.sess{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 16px;border-bottom:1px solid var(--line)}
+.sess:last-child{border-bottom:0}
+@media (max-width:480px){.sess{grid-template-columns:minmax(0,1fr) auto}.sess .tm{grid-column:1/-1}}
+.tm{font-family:var(--font-mono);font-size:.82rem;color:var(--muted);padding-top:2px}
+.sess h4{margin:0;font-size:.98rem;font-weight:600}
+.sess p{margin:3px 0 0;font-size:.86rem;color:var(--muted)}
+.tag{display:inline-block;font-size:.7rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase;border-radius:4px;padding:1px 6px;margin-right:6px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.tag.prac{background:color-mix(in srgb,var(--now) 16%,transparent);color:var(--now)}
+.sess.now{background:var(--now-bg);box-shadow:inset 4px 0 0 var(--now)}
+.sess.now .tm{color:var(--now);font-weight:500}
+.sess.done h4,.sess.done p{color:var(--done);text-decoration:line-through}
+.chk{width:26px;height:26px;accent-color:var(--accent);cursor:pointer;margin-top:1px}
+.empty{padding:32px 18px;text-align:center;color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20;background:var(--now);color:#fff;border-radius:10px;padding:12px 16px;display:flex;gap:14px;align-items:center;max-width:min(92vw,460px);box-shadow:0 8px 28px rgba(0,0,0,.28)}
+.toast[hidden]{display:none}
+.toast button{font:inherit;font-weight:600;background:#fff;color:#7a2a05;border:0;border-radius:6px;padding:7px 12px;cursor:pointer;min-height:36px}
+.note{font-size:.82rem;color:var(--muted);margin-top:4px}
+</style>
+<div class="toast" id="toast" role="alert" hidden><span id="toastTxt"></span><button type="button" id="toastOk">Got it</button></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------- curricula: real coding topics, in learning order ---------- */
+var C = {
+  python:[
+    ["Setup and first program","Install Python and VS Code, run print(), learn how to run a file."],
+    ["Variables and data types","Numbers, strings, booleans, input(). Write 5 tiny programs."],
+    ["Conditions","if / elif / else and comparison operators. Build a grade checker."],
+    ["Loops","for and while loops, range(). Print patterns and a times table."],
+    ["Lists and dictionaries","Store, add, remove, loop over data. Build a contact list."],
+    ["Functions","def, parameters, return values. Refactor earlier programs into functions."],
+    ["Files and errors","Read and write text files, try / except. Save your contact list."],
+    ["Mini project","Build a number-guessing game or to-do app in the terminal."]],
+  javascript:[
+    ["Setup and console","Open DevTools, run console.log(), link a script to an HTML page."],
+    ["Variables and types","let, const, strings, numbers, template literals."],
+    ["Conditions and loops","if/else, for, while. Build a FizzBuzz."],
+    ["Functions","Function declarations, arrow functions, return values."],
+    ["Arrays and objects","map, filter, forEach, object properties. Build a shopping list."],
+    ["The DOM","querySelector, textContent, click events. Make a button counter."],
+    ["Forms and events","Read input values, validate, update the page."],
+    ["Mini project","Build a to-do list that saves to localStorage."]],
+  web:[
+    ["HTML structure","Headings, paragraphs, links, images, lists. Build a one-page profile."],
+    ["HTML forms and semantics","Forms, inputs, header, nav, main, footer."],
+    ["CSS basics","Selectors, colors, fonts, the box model."],
+    ["CSS layout","Flexbox and grid. Rebuild a simple navbar and card row."],
+    ["Responsive design","Media queries, relative units, mobile-first."],
+    ["JavaScript basics","Variables, functions, one click event."],
+    ["Polish and deploy","Clean the code, add details, publish the page online."],
+    ["Mini project","Build your personal portfolio site."]],
+  react:[
+    ["Setup and JSX","Create a Vite project, write your first component."],
+    ["Props and components","Split a page into reusable components."],
+    ["State with useState","Counters, toggles, controlled inputs."],
+    ["Lists and keys","Render arrays, filter and sort in the UI."],
+    ["Effects and fetching","useEffect, call a public API, show loading and errors."],
+    ["Routing","React Router with two or three pages."],
+    ["Mini project","Build a notes or weather app."]],
+  git:[
+    ["Git basics","init, add, commit, status, log."],
+    ["Branches and merging","branch, checkout, merge, resolve a small conflict."],
+    ["GitHub","Create a repo, push, pull, clone."],
+    ["Pull requests","Open a PR on your own repo and merge it."]],
+  sql:[
+    ["Tables and SELECT","Install SQLite, create a table, SELECT and WHERE."],
+    ["Insert, update, delete","Change data safely."],
+    ["Sorting and grouping","ORDER BY, GROUP BY, COUNT, SUM."],
+    ["Joins","INNER and LEFT JOIN across two tables."],
+    ["Mini project","Design a small library or shop database and query it."]],
+  java:[
+    ["Setup and Hello World","Install JDK and an IDE, compile and run."],
+    ["Variables, types, operators","int, double, String, input with Scanner."],
+    ["Conditions and loops","if, switch, for, while."],
+    ["Methods","Parameters, return values, overloading."],
+    ["Classes and objects","Fields, constructors, encapsulation."],
+    ["Arrays and ArrayList","Store and loop over collections."],
+    ["Mini project","Build a bank account or library manager."]],
+  cpp:[
+    ["Setup and first program","Install a compiler, compile and run main()."],
+    ["Variables, types, I/O","cin, cout, operators."],
+    ["Conditions and loops","if, switch, for, while."],
+    ["Functions","Parameters, return values, references."],
+    ["Arrays, vectors, strings","Store and loop over data."],
+    ["Pointers and classes","Basic pointers, structs, classes."],
+    ["Mini project","Build a text-based game."]],
+  dsa:[
+    ["Big-O and arrays","Time complexity, two-pointer and sliding-window problems."],
+    ["Strings and hashing","Hash maps and sets. Solve 3 easy problems."],
+    ["Stacks and queues","Implement both, solve bracket matching."],
+    ["Linked lists","Reverse a list, find the middle."],
+    ["Recursion and trees","Tree traversals, depth of a tree."],
+    ["Sorting and searching","Binary search, merge sort, quick sort."],
+    ["Mock practice","Solve 3 mixed problems under a timer."]]
+};
+var GENERIC = [
+  ["Overview and setup","Learn what it is for, install the tools, run a hello-world."],
+  ["Core concepts, part 1","Read or watch the basics. Type every example yourself."],
+  ["Core concepts, part 2","Go one level deeper. Change the examples to see what breaks."],
+  ["Hands-on tutorial","Follow a beginner tutorial from start to finish."],
+  ["Build a small project","Make something tiny without copying. Look things up when stuck."],
+  ["Fix and improve","Debug your project, add one extra feature."],
+  ["Review and next steps","Write a one-page summary and pick what to learn next."]];
+
+var CHIPS = [["Learn Python basics","python"],["Learn JavaScript","javascript"],["HTML and CSS website","web"],["Learn React","react"],["Learn Git and GitHub","git"],["Learn SQL","sql"],["Data structures","dsa"]];
+
+function pickCurriculum(goal){
+  var g = goal.toLowerCase();
+  if(/\bpython|\bpy\b/.test(g)) return C.python;
+  if(/react/.test(g)) return C.react;
+  if(/javascript|\bjs\b|node/.test(g)) return C.javascript;
+  if(/html|css|web/.test(g)) return C.web;
+  if(/\bgit\b|github/.test(g)) return C.git;
+  if(/sql|database/.test(g)) return C.sql;
+  if(/java\b/.test(g)) return C.java;
+  if(/c\+\+|cpp/.test(g)) return C.cpp;
+  if(/dsa|data structure|algorithm/.test(g)) return C.dsa;
+  return GENERIC;
+}
+
+/* ---------- helpers ---------- */
+function $(id){return document.getElementById(id)}
+function pad(n){return (n<10?"0":"")+n}
+function dstr(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+function parseD(s){var p=s.split("-");return new Date(+p[0],+p[1]-1,+p[2])}
+function hm(mins){var h=Math.floor(mins/60)%24,m=mins%60,ap=h>=12?"PM":"AM";var hh=h%12===0?12:h%12;return hh+":"+pad(m)+" "+ap}
+function dur(mins){var h=Math.floor(mins/60),m=Math.round(mins%60);return (h?h+"h ":"")+(m?m+"m":"")||"0m"}
+var DN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function dlabel(d){return DN[d.getDay()]+", "+d.getDate()+" "+MN[d.getMonth()]}
+
+var plan=null, alerted={}, mode="topic";
+
+/* ---------- video helpers ---------- */
+function parseDur(str){
+  var s=String(str||"").trim().toLowerCase(); if(!s)return 0;
+  if(s.indexOf(":")>-1){
+    var p=s.split(":").map(function(x){return parseInt(x,10)});
+    if(p.some(function(x){return isNaN(x)}))return 0;
+    if(p.length===3)return p[0]*3600+p[1]*60+p[2];
+    if(p.length===2)return p[0]*60+p[1];
+    return 0;
+  }
+  var h=/(\d+(?:\.\d+)?)\s*h/.exec(s), m=/(\d+(?:\.\d+)?)\s*m/.exec(s);
+  if(h||m)return Math.round((h?parseFloat(h[1])*3600:0)+(m?parseFloat(m[1])*60:0));
+  if(/^\d+(\.\d+)?$/.test(s))return Math.round(parseFloat(s)*60);
+  return 0;
+}
+function fmtT(sec){sec=Math.round(sec);var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
+  return h?h+":"+pad(m)+":"+pad(s):m+":"+pad(s)}
+function parseChapters(text,W){
+  var out=[];String(text||"").split(/\r?\n/).forEach(function(line){
+    var m=/^\W*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s*[-\u2013\u2014:)]?\s*(.*)$/.exec(line.trim());
+    if(!m)return;
+    var t=(m[1]?+m[1]*3600:0)+(+m[2])*60+(+m[3]);
+    if(t<W)out.push({t:t,name:(m[4]||"").trim()});
+  });
+  out.sort(function(a,b){return a.t-b.t});return out;
+}
+function videoLink(url,sec){
+  if(!url)return "";
+  try{var u=new URL(url);
+    if(/(^|\.)youtube\.com$/.test(u.hostname)||u.hostname==="youtu.be"){u.searchParams.set("t",Math.floor(sec)+"s");return u.toString()}
+    return url;
+  }catch(e){return ""}
+}
+function buildVideo(goal,days,hours,slot,brk,startMin,first,lead){
+  var err=$("verr");err.textContent="";
+  var W=parseDur($("vlen").value);
+  if(!W){err.textContent="Enter the video length, like 1:25:30 or 95 min.";return null}
+  var url=$("vurl").value.trim();
+  if(url&&url.indexOf("https://")!==0){err.textContent="The link must start with https://";return null}
+  var chap=parseChapters($("vchap").value,W);
+  var Wm=W/60, PR=20;
+  var pd=Math.max(1,Math.ceil(Wm/days/slot)), N=pd*days;
+  var cuts=[0];
+  for(var i=1;i<N;i++){
+    var t=i*W/N, best=t, bd=0.35*(W/N);
+    chap.forEach(function(c){var d=Math.abs(c.t-t);if(d<bd){best=c.t;bd=d}});
+    var prev=cuts[cuts.length-1];
+    if(best<=prev+60)best=Math.min(W-60,Math.max(t,prev+60));
+    cuts.push(Math.round(best));
+  }
+  cuts.push(W);
+  var out=[],k=0,maxDayMin=0;
+  for(var d=0;d<days;d++){
+    var date=new Date(first.getFullYear(),first.getMonth(),first.getDate()+d), ds=dstr(date);
+    var list=[],a=startMin,si=0;
+    for(var j=0;j<pd;j++,k++){
+      var from=cuts[k],to=cuts[k+1],len=Math.max(1,Math.ceil((to-from)/60));
+      var names=chap.filter(function(c){return c.t>=from&&c.t<to&&c.name}).map(function(c){return c.name});
+      list.push({id:ds+"-"+si++,date:ds,start:a,end:a+len,
+        title:"Watch "+fmtT(from)+" \u2013 "+fmtT(to),
+        tip:names.length?"Covers: "+names.join(" \u00b7 ")+". Pause and type the code yourself.":"Pause every 10 minutes and type along. Write down 3 things you learned.",
+        url:videoLink(url,from),urlLabel:fmtT(from),practice:false,done:false});
+      a+=len+brk;
+    }
+    list.push({id:ds+"-"+si,date:ds,start:a,end:a+PR,title:"Practice and review",
+      tip:"Close the video and rebuild one thing from today without looking. Note where you got stuck.",practice:true,done:false});
+    maxDayMin=Math.max(maxDayMin,a+PR-startMin);
+    out.push({date:ds,sessions:list});
+  }
+  var warn="";
+  if(maxDayMin>hours*60*1.05){
+    var need=Math.round(maxDayMin/6)/10;
+    warn="This plan needs about "+need+" hours a day, but you set "+hours+". Add days or hours and press Make my plan again.";
+  }
+  return {goal:goal,days:days,lead:lead,sessLen:slot,perDay:pd+1,list:out,video:{len:W,url:url},warn:warn};
+}
+
+/* ---------- build the plan ---------- */
+function build(){
+  var goal=$("goal").value.trim()||"Learn to code";
+  var days=Math.max(1,Math.min(30,parseInt($("days").value,10)||1));
+  var hours=Math.max(.5,Math.min(10,parseFloat($("hours").value)||1));
+  var slot=parseInt($("slot").value,10), brk=parseInt($("brk").value,10);
+  var st=$("start").value||"18:00"; var sp=st.split(":"); var startMin=(+sp[0])*60+(+sp[1]);
+  var first=$("date").value?parseD($("date").value):new Date();
+  var lead=parseInt($("lead").value,10);
+
+  if(mode==="video"){
+    var vp=buildVideo($("goal").value.trim()||"Watch the video",days,hours,slot,brk,startMin,first,lead);
+    if(!vp)return;
+    plan=vp;alerted={};save();render();return;
+  }
+
+  var total=hours*60, perDay=Math.max(1,Math.floor((total+brk)/(slot+brk)));
+  var sessLen=slot;
+  if(total<slot){sessLen=Math.round(total);perDay=1}
+
+  var topics=pickCurriculum(goal);
+  var slots=[]; // {day, idx, practice}
+  for(var d=0;d<days;d++){for(var i=0;i<perDay;i++){slots.push({day:d,idx:i,practice:(perDay>=3&&i===perDay-1)||(perDay===2&&i===1&&days>1&&false)})}}
+  var learn=slots.filter(function(s){return !s.practice});
+  var L=learn.length,T=topics.length;
+  var dayTopics={};
+  learn.forEach(function(s,i){
+    var a=Math.floor(i*T/L), b=Math.max(a+1,Math.floor((i+1)*T/L));
+    var names=[],tips=[];
+    for(var k=a;k<b&&k<T;k++){names.push(topics[k][0]);tips.push(topics[k][1])}
+    var part="";
+    if(T<L){ // one topic spread across several sessions
+      var same=learn.filter(function(_,j){return Math.floor(j*T/L)===a});
+      if(same.length>1) part=" (part "+(same.indexOf(s)+1)+" of "+same.length+")";
+    }
+    s.title=names.join(" + ")+part; s.tip=tips.join(" ");
+    (dayTopics[s.day]=dayTopics[s.day]||[]).push(names[0]);
+  });
+  slots.forEach(function(s){
+    if(s.practice){
+      var t=dayTopics[s.day]||[];
+      s.title="Practice and review"; s.tip="Redo today's exercises without looking. Write down what you got stuck on"+(t.length?" ("+t.join(", ")+")":"")+"."
+    }
+  });
+
+  var out=[];
+  for(var dd=0;dd<days;dd++){
+    var date=new Date(first.getFullYear(),first.getMonth(),first.getDate()+dd);
+    var list=slots.filter(function(s){return s.day===dd}).map(function(s,i){
+      var a=startMin+i*(sessLen+brk);
+      return {id:dstr(date)+"-"+i,date:dstr(date),start:a,end:a+sessLen,title:s.title,tip:s.tip,practice:s.practice,done:false};
+    });
+    out.push({date:dstr(date),sessions:list});
+  }
+  plan={goal:goal,days:days,lead:lead,sessLen:sessLen,perDay:perDay,list:out};
+  alerted={};
+  save(); render();
+}
+
+/* ---------- storage (per viewer, optional) ---------- */
+function save(){try{localStorage.setItem("csp-plan",JSON.stringify(plan))}catch(e){}}
+function load(){try{var s=localStorage.getItem("csp-plan");if(s)return JSON.parse(s)}catch(e){}return null}
+
+/* ---------- render ---------- */
+function nowInfo(){var n=new Date();return {d:dstr(n),m:n.getHours()*60+n.getMinutes()}}
+function render(){
+  var out=$("out"); out.textContent="";
+  if(!plan){var e=document.createElement("div");e.className="panel empty";e.textContent="Your plan appears here.";out.appendChild(e);return}
+  var all=[];plan.list.forEach(function(d){d.sessions.forEach(function(s){all.push(s)})});
+  var done=all.filter(function(s){return s.done}).length, mins=all.reduce(function(a,s){return a+(s.end-s.start)},0);
+  var ni=nowInfo();
+
+  var bar=document.createElement("div");bar.className="panel";
+  var h=document.createElement("div");h.className="sumbar";
+  var t=document.createElement("h2");t.textContent=plan.goal;h.appendChild(t);
+  var f=document.createElement("div");f.className="facts";
+  var facts=[[plan.days+(plan.days===1?" day":" days"),"time frame"],[String(all.length),"sessions"],[dur(mins),"of study"]];
+  if(plan.video)facts.unshift([fmtT(plan.video.len),"video"]);
+  facts.forEach(function(x){
+    var s=document.createElement("span");var b=document.createElement("b");b.textContent=x[0];s.appendChild(b);s.appendChild(document.createTextNode(" "+x[1]));f.appendChild(s)});
+  h.appendChild(f);bar.appendChild(h);
+  var pr=document.createElement("div");pr.className="prog";var pi=document.createElement("i");pi.style.width=(all.length?Math.round(done/all.length*100):0)+"%";pr.appendChild(pi);bar.appendChild(pr);
+  var pt=document.createElement("div");pt.className="progtxt";pt.textContent=done+" of "+all.length+" sessions done";bar.appendChild(pt);
+  var tl=document.createElement("div");tl.className="tools";
+  var b1=document.createElement("button");b1.type="button";b1.className="btn";b1.textContent="Add to calendar with alarms";b1.addEventListener("click",exportIcs);tl.appendChild(b1);
+  var b2=document.createElement("button");b2.type="button";b2.className="btn ghost";b2.id="notifBtn";b2.addEventListener("click",askNotif);tl.appendChild(b2);
+  if(plan.warn){var w=document.createElement("div");w.className="warn";w.textContent=plan.warn;bar.appendChild(w)}
+  bar.appendChild(tl);
+  var nt=document.createElement("div");nt.className="note";
+  nt.textContent="Reminders ring here while this tab stays open. The calendar file also rings on your phone when the tab is closed.";
+  bar.appendChild(nt);
+  out.appendChild(bar);
+  updNotifBtn();
+
+  plan.list.forEach(function(day,di){
+    var card=document.createElement("div");card.className="panel day";card.style.marginTop="16px";
+    var dh=document.createElement("div");dh.className="dayh";
+    var hh=document.createElement("h3");hh.textContent="Day "+(di+1)+" · "+dlabel(parseD(day.date));dh.appendChild(hh);
+    var sp=document.createElement("span");var dm=day.sessions.reduce(function(a,s){return a+(s.end-s.start)},0);sp.textContent=dur(dm);dh.appendChild(sp);
+    card.appendChild(dh);
+    day.sessions.forEach(function(s){
+      var r=document.createElement("div");r.className="sess"+(s.done?" done":"");
+      if(!s.done&&s.date===ni.d&&ni.m>=s.start&&ni.m<s.end)r.className+=" now";
+      var tm=document.createElement("div");tm.className="tm";tm.textContent=hm(s.start)+" – "+hm(s.end);
+      var mid=document.createElement("div");
+      var h4=document.createElement("h4");var tag=document.createElement("span");tag.className="tag"+(s.practice?" prac":"");tag.textContent=s.practice?"Practice":"Learn";h4.appendChild(tag);h4.appendChild(document.createTextNode(s.title));
+      var p=document.createElement("p");p.textContent=s.tip;mid.appendChild(h4);mid.appendChild(p);
+      if(s.url&&s.url.indexOf("https://")===0){var a=document.createElement("a");a.className="vlink";a.href=s.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Open the video at "+(s.urlLabel||"start")+" \u2197";mid.appendChild(a)}
+      var cb=document.createElement("input");cb.type="checkbox";cb.className="chk";cb.id="c-"+s.id;cb.checked=s.done;cb.setAttribute("aria-label","Mark done: "+s.title);
+      cb.addEventListener("change",function(){s.done=cb.checked;save();render()});
+      r.appendChild(tm);r.appendChild(mid);r.appendChild(cb);card.appendChild(r);
+    });
+    out.appendChild(card);
+  });
+}
+
+/* ---------- reminders ---------- */
+function toast(msg){$("toastTxt").textContent=msg;$("toast").hidden=false;beep()}
+$("toastOk").addEventListener("click",function(){$("toast").hidden=true});
+var ac=null;
+function beep(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==="suspended")ac.resume();
+  [0,.25,.5].forEach(function(o){var os=ac.createOscillator(),g=ac.createGain();os.frequency.value=o===.5?988:784;os.connect(g);g.connect(ac.destination);
+    var t=ac.currentTime+o;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.25,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.22);os.start(t);os.stop(t+.24)})}catch(e){}}
+function notifSupported(){try{return typeof Notification!=="undefined"}catch(e){return false}}
+function updNotifBtn(){var b=$("notifBtn");if(!b)return;
+  if(!notifSupported()){b.hidden=true;return}
+  var p=Notification.permission;
+  b.textContent=p==="granted"?"Browser alerts on":"Turn on browser alerts";b.disabled=(p==="granted"||p==="denied");
+  if(p==="denied")b.textContent="Browser alerts blocked"}
+function askNotif(){try{Notification.requestPermission().then(updNotifBtn)}catch(e){updNotifBtn()}}
+function tick(){
+  if(!plan)return;var ni=nowInfo();
+  plan.list.forEach(function(d){d.sessions.forEach(function(s){
+    if(s.done||s.date!==ni.d||alerted[s.id])return;
+    var due=s.start-plan.lead;
+    if(ni.m>=due&&ni.m<s.end){
+      alerted[s.id]=1;
+      var msg=(plan.lead&&ni.m<s.start?"Starts in "+(s.start-ni.m)+" min: ":"Time to study: ")+s.title;
+      toast(msg);
+      try{if(notifSupported()&&Notification.permission==="granted")new Notification("Study session",{body:msg+" ("+hm(s.start)+")"})}catch(e){}
+      render();
+    }
+  })});
+}
+setInterval(tick,15000);
+setInterval(function(){if(plan)render()},60000);
+
+/* ---------- calendar file ---------- */
+function icsEsc(s){return String(s).replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n")}
+function stamp(date,mins){var d=date.split("-");return d[0]+d[1]+d[2]+"T"+pad(Math.floor(mins/60)%24)+pad(mins%60)+"00"}
+async function exportIcs(){
+  if(!plan)return;
+  var u=new Date(),ds=u.getUTCFullYear()+pad(u.getUTCMonth()+1)+pad(u.getUTCDate())+"T"+pad(u.getUTCHours())+pad(u.getUTCMinutes())+pad(u.getUTCSeconds())+"Z";
+  var L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Coding study planner//EN","CALSCALE:GREGORIAN"];
+  plan.list.forEach(function(d){d.sessions.forEach(function(s,i){
+    L.push("BEGIN:VEVENT","UID:"+s.id+"-"+ds+"@study-planner","DTSTAMP:"+ds,
+      "DTSTART:"+stamp(s.date,s.start),"DTEND:"+stamp(s.date,s.end),
+      "SUMMARY:"+icsEsc("Study: "+s.title),"DESCRIPTION:"+icsEsc(plan.goal+" - "+s.tip),
+      "BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+icsEsc("Study session: "+s.title),"TRIGGER:-PT"+plan.lead+"M","END:VALARM","END:VEVENT")})});
+  L.push("END:VCALENDAR");
+  var data=L.join("\r\n");
+  var msg=$("calMsg");
+  try{
+    var dl=await claude.use("downloads");
+    if(!dl){toast("Saving files is not available in this view. Open the page from your Claude app to download the calendar file.");return}
+    await dl.save({filename:"study-plan.ics",data:data});
+  }catch(e){
+    if(e&&e.code==="declined")return;
+    toast("Could not save the calendar file. Try again from a browser or the desktop app.");
+  }
+}
+
+/* ---------- form wiring ---------- */
+(function init(){
+  var gc=$("goalChips");
+  CHIPS.forEach(function(c){var b=document.createElement("button");b.type="button";b.className="chip";b.textContent=c[0];b.setAttribute("aria-pressed","false");
+    b.addEventListener("click",function(){$("goal").value=c[0];sync()});gc.appendChild(b)});
+  function sync(){var v=$("goal").value;Array.prototype.forEach.call(gc.children,function(b){b.setAttribute("aria-pressed",String(b.textContent===v))})}
+  $("goal").addEventListener("input",sync);sync();
+
+  var dc=$("dayChips");
+  [[1,"Today"],[2,"2 days"],[3,"3 days"],[5,"5 days"],[7,"1 week"]].forEach(function(c){
+    var b=document.createElement("button");b.type="button";b.className="chip";b.textContent=c[1];b.dataset.v=c[0];
+    b.addEventListener("click",function(){$("days").value=c[0];syncD()});dc.appendChild(b)});
+  function syncD(){var v=$("days").value;Array.prototype.forEach.call(dc.children,function(b){b.setAttribute("aria-pressed",String(b.dataset.v===v))})}
+  $("days").addEventListener("input",syncD);syncD();
+
+  function setMode(m){
+    mode=m;var v=m==="video";
+    $("modeT").setAttribute("aria-pressed",String(!v));$("modeV").setAttribute("aria-pressed",String(v));
+    $("vbox").hidden=!v;$("goalChips").hidden=v;
+    $("goalLbl").textContent=v?"Video title (optional)":"What do you want to learn?";
+    $("goal").placeholder=v?"e.g. Python full course":"";
+    if(v&&CHIPS.some(function(c){return c[0]===$("goal").value}))$("goal").value="";
+    if(!v&&!$("goal").value)$("goal").value="Learn Python basics";
+    sync();
+  }
+  $("modeT").addEventListener("click",function(){setMode("topic")});
+  $("modeV").addEventListener("click",function(){setMode("video")});
+
+  $("date").value=dstr(new Date());
+  $("form").addEventListener("submit",function(e){e.preventDefault();build();
+    try{ if(notifSupported()&&Notification.permission==="default"){} }catch(x){}
+    $("out").scrollIntoView({behavior:"smooth",block:"start"})});
+
+  var saved=load();
+  if(saved&&saved.list){plan=saved;$("goal").value=plan.goal;$("days").value=plan.days;$("lead").value=String(plan.lead);syncD();sync()}
+  render();
+})();
+})();
+</script>
+</body>
+</html>
